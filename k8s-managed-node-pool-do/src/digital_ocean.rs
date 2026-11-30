@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use reqwest::{Client, StatusCode};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use anyhow::Error;
 use k8s_managed_node_pool::cloud_provider::CloudProvider;
@@ -37,7 +37,7 @@ impl DigitalOcean {
             .send()
             .await?;
         let response = validate_status(response).await?;
-        let result: DoPoolsResponse = response.json().await?;
+        let result: DoPoolsResponse = parse_json(response).await?;
         let pools = result.node_pools.into_iter().map(from_do_pool).collect();
         Ok(pools)
     }
@@ -59,7 +59,7 @@ impl CloudProvider for DigitalOcean {
             Ok(None)
         } else {
             let response = validate_status(response).await?;
-            let result: DoPoolResponse = response.json().await?;
+            let result: DoPoolResponse = parse_json(response).await?;
             let result = from_do_pool(result.node_pool);
             Ok(Some(result))
         }
@@ -84,7 +84,7 @@ impl CloudProvider for DigitalOcean {
             .await?;
 
         let response = validate_status(response).await?;
-        let result: DoPoolResponse = response.json().await?;
+        let result: DoPoolResponse = parse_json(response).await?;
 
         let pool = result.node_pool;
         let result = NodePool {
@@ -112,7 +112,7 @@ impl CloudProvider for DigitalOcean {
             .await?;
 
         let response = validate_status(response).await?;
-        let result: DoPoolResponse = response.json().await?;
+        let result: DoPoolResponse = parse_json(response).await?;
 
         let pool = result.node_pool;
         let result = NodePool {
@@ -209,6 +209,20 @@ async fn validate_status(response: reqwest::Response) -> Result<reqwest::Respons
     } else {
         Ok(response)
     }
+}
+
+async fn parse_json<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, Error> {
+    let status = response.status();
+    let url = response.url().clone();
+    let text = response.text().await?;
+    serde_json::from_str(&text).map_err(|e| {
+        let msg = format!(
+            "Failed to decode response body: url={}, status={}, error={}, text={}",
+            url, status, e, text
+        );
+        tracing::error!(msg);
+        anyhow::anyhow!(msg)
+    })
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
