@@ -1160,6 +1160,7 @@ dependencies = [
  "k8s-managed-node-pool",
  "kube",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
